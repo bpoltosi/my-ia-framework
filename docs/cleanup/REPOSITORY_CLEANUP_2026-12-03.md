@@ -27,9 +27,8 @@ The upstream repositories were not modified. Git history on the cleanup branch r
 | `third_party/openspec/` | 589 | Retain as the single specification/change authority; adapt before use. |
 | `third_party/spec-kitty/` | 5,651 | Retain as a candidate execution/work-package engine; do not activate until its large runtime closure, external dependencies and permission model are reduced and validated. |
 | `third_party/superpowers/` | 126 | Retain selected engineering skills as subordinate capabilities of the five agents; do not automatically activate the OpenCode plugin. |
-| `third_party/specweave/` | 74 | Retain only as an evidence/handoff reference. Do not activate risky shell, remote Git or checkpoint mutation paths without replacement and approval. |
 
-Current tree after cleanup: **6,445 files** — 5 framework-owned files and 6,440 files across the four retained upstream extracts. Retained code remains quarantined; no module has been promoted beyond `copied`.
+Updated tree after cleanup: **6,372 files** — 6,366 files across three retained upstream extracts plus 6 framework/repository files. Retained code remains quarantined; no module has been promoted beyond `copied`.
 
 ## 3. Files and components that must be adapted
 
@@ -109,31 +108,18 @@ This is the first adaptation backlog, not a claim that every listed file is alre
 
 **Required outcome:** map practices to the existing five agents; remove host-specific assumptions that do not apply to Orca/OpenCode; check instructions for privilege escalation, agent-role conflicts and unsafe tool use. Disable optional telemetry with `SUPERPOWERS_DISABLE_TELEMETRY=1`. Plugin remains off until host permissions and compatibility are tested.
 
-### 3.4 SpecWeave — evidence adapter only
+### 3.4 BPoltosi Evidence Engine — native implementation
 
-**First files/components to review/adapt:**
+**Components to design and implement (no upstream code retained):**
 
-- `third_party/specweave/.npmrc` — preserve `ignore-scripts=true`.
-- `third_party/specweave/src/core/tasks/ledger.ts`
-- `third_party/specweave/src/core/tasks/task-id.ts`
-- `third_party/specweave/src/core/tasks/tasks-source.ts`
-- `third_party/specweave/src/core/tasks/accepted-skip.ts`
-- `third_party/specweave/src/core/tasks/verify-runner.ts`
-- `third_party/specweave/src/core/tasks/run-shell.ts` — do not use as-is; replace with a BPoltosi sandbox/allowlist executor or exclude.
-- `third_party/specweave/src/core/session/handoff-remote.ts` — do not activate remote push/force-push path without an approval-gated replacement.
-- `third_party/specweave/src/core/session/pickup.ts`
-- `third_party/specweave/src/core/session/checkpoint-worker.ts`
-- `third_party/specweave/src/core/session/checkpoint-retention.ts` — deletion/retention requires explicit scope and approval.
-- `third_party/specweave/src/core/session/handoff-secret-scrub.ts`
-- `third_party/specweave/src/core/session/handoff-report.ts`
-- `third_party/specweave/src/core/session/usage-guard.ts` — provider-specific local usage reader; replace with LiteLLM usage adapter or exclude.
-- `third_party/specweave/src/core/sync/ac-gate.ts`
-- `third_party/specweave/src/core/sync/retry-wrapper.ts`
-- `third_party/specweave/src/core/sync/sync-resilience-audit-logger.ts`
-- `third_party/specweave/src/core/sync/sync-retry-queue.ts`
+- Append-only evidence ledger keyed to OpenSpec change and acceptance-criteria IDs.
+- Verification result schema distinguishing `verified`, `failed` and `accepted_skip`.
+- Sandboxed command runner with explicit allowlist, timeout, resource limits and captured exit status.
+- Handoff metadata and Git-state snapshot only if required by a validated workflow.
+- Secret redaction, artifact hashing and audit trail.
+- LiteLLM-backed usage/cost adapter; no provider-specific local reader.
 
-**Required outcome:** keep evidence append-only and keyed to OpenSpec IDs; distinguish verified from accepted skip; no arbitrary shell, no automatic remote Git mutation, no provider-specific usage tracking, and no second specification lifecycle.
-
+**Required outcome:** implement only the minimum evidence capabilities justified by BPoltosi workflows. No arbitrary shell, automatic remote Git mutation, implicit worktree apply or unapproved checkpoint deletion.
 ## 4. Framework-owned files that must be created
 
 The current repository still has no executable BPoltosi core. After adaptation design is approved, create these framework-owned areas:
@@ -155,7 +141,7 @@ These are proposed paths, not existing files or already approved implementation 
 - BMAD's additional top-level personas, remote module installer and module manifests/scripts.
 - OpenSpec telemetry and automatic update checks unless explicitly enabled.
 - Superpowers' optional logo network request and unreviewed plugin tool injection.
-- SpecWeave shell execution, remote force-push, automatic pickup/apply, provider-specific usage reader and unapproved checkpoint deletion.
+- Any future evidence-engine feature that introduces arbitrary shell, automatic remote Git mutation, provider-specific usage tracking or unapproved destructive cleanup.
 - Any direct model-provider SDK/API/CLI path that bypasses LiteLLM.
 - Any upstream feature whose role is not mapped to an approved BPoltosi agent, policy, adapter or workflow.
 

@@ -1,6 +1,6 @@
 # Integration Map — BPoltosi AI Framework
 
-**Status:** target integration architecture after repository cleanup. This document records responsibility boundaries and safety gates; it does not authorize activation. Four upstream extracts remain in `third_party/` with state `copied`.
+**Status:** target integration architecture after repository cleanup. This document records responsibility boundaries and safety gates; it does not authorize activation. Three upstream extracts remain in `third_party/` with state `copied`.
 
 ## 1. Authority and artifact ownership
 
@@ -9,7 +9,7 @@
 | Project knowledge | Obsidian | None of the copied repositories replaces it | Project goals, context, decisions, architecture knowledge and research remain project knowledge, not framework defaults. |
 | Code-change requirements | OpenSpec | OpenSpec owns specification/change lifecycle; Spec Kitty provides execution mechanisms | OpenSpec is the single source of truth for change specifications and acceptance criteria. No second requirements lifecycle may be activated. |
 | Reusable framework | BPoltosi Git repository | Retained upstream modules, selectively adapted | Git stores reusable agents, skills, workflows, policies, templates, scripts and operational documentation; project-specific knowledge stays with the project. |
-| Execution evidence | BPoltosi evidence adapter, informed by selected SpecWeave mechanisms | Append-only task ledger, verify reports, handoff report, secret scrubber and sync audit/retry | Evidence records execution against OpenSpec IDs; it does not redefine requirements. |
+| Execution evidence | BPoltosi evidence adapter, implemented as a BPoltosi-owned component | Append-only task ledger, verify reports, handoff report, secret scrubber and sync audit/retry | Evidence records execution against OpenSpec IDs; it does not redefine requirements. |
 
 ## 2. Five-agent architecture
 
@@ -21,7 +21,7 @@ The five first-level roles remain exactly:
 4. **Developer** — implements the approved specification and supplies test evidence.
 5. **Reviewer** — independently checks requirements, acceptance criteria, quality, tests, security, regressions and scope.
 
-Superpowers skills are shared engineering practices available to the appropriate existing roles, not new agents. Spec Kitty execution roles and SpecWeave helper functions must not create additional first-level agents.
+Superpowers skills are shared engineering practices available to the appropriate existing roles, not new agents. Spec Kitty execution roles and evidence-engine helper functions must not create additional first-level agents.
 
 ## 3. Responsibility of each retained upstream module
 
@@ -48,14 +48,13 @@ Superpowers skills are shared engineering practices available to the appropriate
 - Before activation, disable the optional brainstorming logo request with `SUPERPOWERS_DISABLE_TELEMETRY=1`; keep the visual companion bound to loopback and do not enable custom remote binding or open commands without review.
 - Do not enable skills that duplicate or conflict with BPoltosi agent authority, approval rules or LiteLLM routing.
 
-### SpecWeave — evidence, traceability and handoff reference
+### BPoltosi Evidence Engine — planned native component
 
-- Evaluate the selected append-only task ledger, handoff report/index, Git-state capture, secret scrubber, session checkpoint and sync audit/retry mechanisms through a BPoltosi adapter.
-- Map OpenSpec change IDs and acceptance-criteria IDs into execution ledger events and verification reports.
-- Do not activate `.specweave` increments as a second specification system.
-- Preserve the semantic distinction between **verified** and **accepted skip**; an accepted skip is not a successful verification.
-- Replace or disable the provider-specific local usage reader in favor of LiteLLM usage data.
-- Do not activate shell verification, remote push/force-push, remote pickup/apply or checkpoint deletion until replaced by constrained adapters and approved permission gates.
+- Implement an append-only task/evidence ledger keyed to OpenSpec change and acceptance-criteria IDs.
+- Record verification outcomes, command identity, exit code, timestamps and artifact references/hashes.
+- Preserve the distinction between **verified** and **accepted skip**; an accepted skip is not a successful verification.
+- Implement handoff metadata and Git-state capture only if a demonstrated workflow requires them; keep remote publication and worktree mutation approval-gated.
+- Obtain usage/cost data exclusively through LiteLLM interfaces.
 
 ## 4. Model routing invariant
 
@@ -71,16 +70,16 @@ The only permitted model path is:
 
 - Use AI Jail or another explicitly approved isolated environment for untrusted code, extension scripts, verification commands and module installation. Windows/WSL2/Docker/AI Jail compatibility still requires validation on the target host.
 - Require an allowlist for verification commands. Execute them inside the sandbox and record command identity, exit code, timestamp, relevant output/log references and artifact hashes.
-- SpecWeave's verification runner uses shell execution for configured commands; it must not receive unrestricted host-shell authority.
+- The planned evidence runner uses shell execution for configured commands; it must not receive unrestricted host-shell authority.
 - Handoff operations that commit, push or force-push remote snapshots must be local-only by default. Remote publication requires explicit human approval.
 - Pickup/apply operations that stash or modify a working tree must default to dry-run/no-apply; applying a remote snapshot requires explicit approval and a clean, recoverable worktree.
 - Checkpoint cleanup, filesystem mutation, remote module installation and changes to framework policies require the applicable human approval.
 - Telemetry and self-update paths must be disabled or explicitly governed before activation.
-- Preserve SpecWeave's `.npmrc` setting `ignore-scripts=true`; do not run package installation or upstream scripts outside a disposable, reviewed environment.
+- Do not run package installation or upstream scripts outside a disposable, reviewed environment.
 
 ## 6. Integration sequence and acceptance gates
 
-1. **Adapter contracts:** define stable BPoltosi interfaces for OpenSpec change/AC IDs, Spec Kitty work-package/lane IDs and SpecWeave evidence/handoff IDs.
+1. **Adapter contracts:** define stable BPoltosi interfaces for OpenSpec change/AC IDs, Spec Kitty work-package/lane IDs and BPoltosi evidence event IDs.
 2. **Agent mapping:** map retained Superpowers skills to the five approved roles without creating new first-level agents.
 3. **Permission model:** define command allowlists, Git/network/filesystem permissions, approval points and AI Jail execution boundaries.
 4. **Model gateway:** map all model selections to LiteLLM aliases/9Router Combos and verify that no direct provider path remains.
@@ -90,7 +89,7 @@ The only permitted model path is:
 
 ## 7. Current status
 
-- Four source extracts remain: OpenSpec, Spec Kitty, Superpowers and selected SpecWeave evidence/handoff code.
+- Four source extracts remain: OpenSpec, Spec Kitty, Superpowers and selected BPoltosi-owned evidence engine.
 - GitHub Spec Kit and BMAD Method were removed from this branch because their complete vendored trees were redundant with the retained architecture and their maintenance/attack surface was not justified.
 - No retained upstream module has been activated in OpenCode/Orca; no host configuration, symlink or service setting was changed.
 - Prior focused Superpowers checks are upstream-copy evidence only, not BPoltosi integration validation.
