@@ -1,3 +1,7 @@
+> **SUPERSEDED — 2026-12-03:** This is a historical transposition proposal, not the current module inventory or an authorization to retain/activate every listed source. The cleanup branch removed the vendored GitHub Spec Kit and BMAD Method trees. The current retained set and adaptation backlog are defined by `docs/architecture/MODULE_CATALOG.md`, `docs/architecture/INTEGRATION_MAP.md` and `docs/cleanup/REPOSITORY_CLEANUP_2026-12-03.md`. Where this plan conflicts with those documents, the cleanup record and current catalog/map take precedence. 
+
+---
+
 # Plano de Transposição de Módulos para o BPoltosi AI Framework
 
 > **Tipo:** plano técnico de aquisição, cópia, adaptação e integração de módulos de projetos externos  
