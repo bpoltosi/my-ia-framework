@@ -18,3 +18,5 @@ This catalog records upstream modules selected under `TRANSPOSITION_PLAN.md`. A 
 - `validated`: acceptance tests passed with reproducible evidence.
 
 A state may advance only when its evidence is recorded. `copied` does not imply `integrated` or `validated`.
+
+| [GitHub Spec Kit](https://github.com/github/spec-kit) | `2a559c5e4517902884f021ca1b0d2cbfd6226c09` | Extensions, integrations, presets, workflows/steps, bundles/catalogs, CLI runtime, templates and tests | `copied` | 1,007 files copied; SHA-256 comparison: 0 mismatches. MIT license and template license retained. Tests not run because Python is unavailable in PATH. Subprocess, filesystem and network/authentication surfaces require policy review before activation. See `third_party/spec-kit/UPSTREAM.md`. |
