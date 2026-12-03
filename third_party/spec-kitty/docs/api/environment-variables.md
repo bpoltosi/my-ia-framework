@@ -1,0 +1,600 @@
+---
+title: Environment Variables Reference
+description: Environment variable reference for Spec Kitty 3.2 runtime, CI, hosted sync, tracker, dashboard, and test configuration.
+doc_status: active
+updated: '2026-08-29'
+related:
+- docs/api/cli-commands.md
+- docs/api/configuration.md
+- docs/adr/3.x/2026-08-16-5-operator-config-env-expansion-seam.md
+---
+# Environment Variables Reference
+
+This page lists the user-facing environment variables that are active in the current `3.2` CLI surface.
+
+Most of the variables below can now be set **once**, in a `.kitty.env` file, instead of
+per-shell `export`. See [The `.kitty.env` file](#the-kittyenv-file) below and the
+[operator config env-expansion seam ADR](../adr/3.x/2026-08-16-5-operator-config-env-expansion-seam.md)
+for the mechanism.
+
+---
+
+## Runtime and Installation
+
+### SPEC_KITTY_HOME
+
+Override the runtime home directory used for shared Spec Kitty state.
+
+**Purpose**: Change where the CLI stores shared state such as runtime files and
+upgrade-managed assets. This is also the **locator** for the home-tier `.kitty.env` file
+(`${SPEC_KITTY_HOME}/.kitty.env`) — see [The `.kitty.env` file](#the-kittyenv-file). Because
+it locates that file, `SPEC_KITTY_HOME` itself cannot be set *inside* `.kitty.env`; a line
+defining it there is dropped with a warning (locator-recursion guard).
+
+**Example**:
+```bash
+export SPEC_KITTY_HOME="$HOME/.spec-kitty-dev"
+spec-kitty verify-setup
+```
+
+### SPEC_KITTY_PACKS_ROOT
+
+Override the root directory the CLI resolves built-in doctrine packs from.
+
+**Purpose**: Committed governance files (`charter.yaml`'s catalog,
+`agent_profiles_manifest.json`) store built-in pack paths as the portable token
+`${SPEC_KITTY_PACKS_ROOT}/built-in/...`, never a resolved absolute path, so the same
+committed file is byte-identical across an editable checkout, an installed wheel, or a
+future externally-extracted pack. `SPEC_KITTY_PACKS_ROOT` is the *resolution* override for
+that token on one machine; leaving it unset resolves through the normal built-in-pack
+discovery (`get_built_in_pack_root()`), and the token in committed files is unaffected
+either way.
+
+**Do not set this in the provisioned `.kitty.env` scaffold.** The `spec-kitty upgrade`
+provision migration deliberately never seeds it: an always-present
+`SPEC_KITTY_PACKS_ROOT` would silently flip the `kernel/paths.py` TEMPLATE_ROOT presence
+gate for every subsequent invocation of the project, even for an operator who never meant
+to override the pack root. Set it explicitly, only when you actually need a non-default
+pack root.
+
+**Example**:
+```bash
+export SPEC_KITTY_PACKS_ROOT=/opt/spec-kitty-packs
+spec-kitty doctor provenance
+```
+
+**See also**: [ADR: operator config env-expansion seam](../adr/3.x/2026-08-16-5-operator-config-env-expansion-seam.md).
+
+### SPEC_KITTY_TEMPLATE_ROOT
+
+Point Spec Kitty at a local checkout for bundled templates and mission assets.
+
+**Purpose**: Useful when developing Spec Kitty itself, testing template changes from source, or running in an environment where packaged resources are unavailable.
+
+**Example**:
+```bash
+export SPEC_KITTY_TEMPLATE_ROOT=/path/to/spec-kitty
+spec-kitty init my-project --ai claude
+```
+
+### SPEC_KITTY_PACK_HOME
+
+Not read directly by Spec Kitty — this is the conventional variable name used
+in org-pack `local_path` indirection examples (see
+[Create an Org Doctrine Pack](../guides/how-to/governance/create-an-org-doctrine-pack.md)). Any
+environment variable name works; `${VAR}`/`$VAR` tokens in
+`doctrine.org.packs[].local_path` (and the legacy `organisation_packs[].path`)
+are expanded at pack-resolution time, not stored expanded on disk.
+
+**Purpose**: Let each operator/machine point a shared, portable
+`.kittify/config.yaml` at a machine-local org-pack checkout without editing
+the config file per machine.
+
+**Example**:
+```bash
+export SPEC_KITTY_PACK_HOME=/opt/acme-doctrine
+```
+```yaml
+# .kittify/config.yaml
+doctrine:
+  org:
+    packs:
+      - name: acme
+        local_path: "${SPEC_KITTY_PACK_HOME}/acme-doctrine"
+```
+
+If the referenced variable is unset or empty, resolution fails closed with a
+named error identifying the variable and the pack — it never silently
+produces a literal `${...}`-token path or an empty org layer.
+
+### SPECIFY_TEMPLATE_REPO
+
+Override the remote template repository slug (`owner/name`).
+
+**Purpose**: Use a custom remote template source when you explicitly want to bootstrap or repair from a different repository.
+
+**Example**:
+```bash
+export SPECIFY_TEMPLATE_REPO=my-org/custom-spec-kitty
+spec-kitty upgrade
+```
+
+### SPEC_KITTY_NON_INTERACTIVE
+
+Force non-interactive mode for commands that normally prompt.
+
+**Purpose**: Equivalent to passing `--non-interactive` / `--yes` on commands such as `spec-kitty init`.
+
+**Example**:
+```bash
+export SPEC_KITTY_NON_INTERACTIVE=1
+spec-kitty init my-project --ai codex --non-interactive
+```
+
+### SPEC_KITTY_WORKTREE_REMOVAL_DELAY
+
+Adjust the delay before completed worktrees are removed.
+
+**Purpose**: Useful when debugging merge/worktree cleanup behavior.
+
+**Example**:
+```bash
+export SPEC_KITTY_WORKTREE_REMOVAL_DELAY=10
+spec-kitty merge
+```
+
+---
+
+## Hosted Auth and Sync
+
+!!! warning "A shell `export` of either variable is machine-global"
+
+    `SPEC_KITTY_ENABLE_SAAS_SYNC` and `SPEC_KITTY_SAAS_URL` are ordinary process
+    environment variables. **Exported in a shell**, they have no project-scoped form —
+    a single `export` arms every project that shell subsequently touches, not just the
+    repository you were standing in when you ran it.
+
+    This matters because the event journal is scoped per *producer*
+    (`~/.spec-kitty/event_journal/journal-<token>.db`), not per project. One
+    journal holds the events of every checkout on the machine.
+
+    If you work on more than one client's code on one machine — as consultants,
+    contractors and agencies do — arming these in your shell profile makes every
+    project you touch a candidate for delivery.
+
+    **The scoped alternative is the per-repo `.kitty.env` tier** (see
+    [The `.kitty.env` file](#the-kittyenv-file) below): a value in
+    `<repo>/.kittify/.kitty.env` only takes effect for `spec-kitty` invocations
+    whose resolved project root is that repo, so setting either variable there
+    does not arm any other checkout on the machine. Combine it with per-project
+    consent (`spec-kitty sync opt-in` / `sync opt-out`) to decide what may
+    actually be delivered.
+
+    ```bash
+    # Scoped to one invocation
+    SPEC_KITTY_ENABLE_SAAS_SYNC=1 spec-kitty sync now
+
+    # Scoped to this repo only — write once, no per-shell export
+    echo 'SPEC_KITTY_ENABLE_SAAS_SYNC=1' >> .kittify/.kitty.env
+
+    # Arms every project this shell touches afterwards — know what you are doing
+    export SPEC_KITTY_ENABLE_SAAS_SYNC=1
+    ```
+
+    Run `spec-kitty sync doctor` before draining to see, per project, what is
+    queued and whether it is consented, and `spec-kitty doctor env-file` to see
+    which tier is actually supplying each governed var.
+
+### SPEC_KITTY_ENABLE_SAAS_SYNC
+
+Opt in to hosted auth, tracker, and sync flows.
+
+**Scope**: machine-global (see the warning above). Enabling it is not a
+per-repository decision.
+
+**Purpose**: The legacy local-sync surface is **inactive by default** — a bare
+install spawns no sync daemon and emits no events. Set this variable to `1` to
+**opt in** and arm sync (the SaaS-backed readiness path); leave it unset for
+fully local CLI workflows. Existing users who relied on the previous
+default-on behavior must set this to retain the daemon and event emission.
+
+Arming is machine-level and is strictly upstream of — never a replacement for —
+the per-project egress *consent* gate (`spec-kitty sync opt-in` / `opt-out`).
+When armed, egress still defers to per-project consent. See
+[ADR: egress-consent boundary](../adr/3.x/2026-08-04-1-egress-consent-boundary.md).
+
+**Example**:
+```bash
+export SPEC_KITTY_ENABLE_SAAS_SYNC=1
+spec-kitty auth login
+```
+
+**See also**:
+- [Internal Hosted-Readiness (Pre-Launch)](../operations/internal-hosted-readiness.md)
+  for the full operator walkthrough of the hidden hosted-readiness
+  mode this flag enables today.
+- [Launch-Readiness Behavior (Coming Soon)](../architecture/launch-readiness-future.md)
+  for how this variable's meaning changes at the public Teamspace
+  launch.
+
+### SPEC_KITTY_SAAS_URL
+
+Override the Spec Kitty SaaS base URL.
+
+**Scope**: machine-global when **exported**; repo-scoped when set in a per-repo
+`.kitty.env` (see the warning at the top of this section). Combined with
+`SPEC_KITTY_ENABLE_SAAS_SYNC`, exporting this in a shell points every project
+that shell touches at the named instance.
+
+**Purpose**: Point auth, tracker discovery, and sync clients at a specific hosted environment such as a dev deployment.
+
+**Example**:
+```bash
+export SPEC_KITTY_SAAS_URL=https://spec-kitty-dev.fly.dev
+spec-kitty auth login
+```
+
+**See also**:
+- [Internal Hosted-Readiness (Pre-Launch)](../operations/internal-hosted-readiness.md)
+  -- this URL override is a dev / staging tool used by internal
+  operators, not user behavior.
+- [Launch-Readiness Behavior (Coming Soon)](../architecture/launch-readiness-future.md)
+  -- the override remains internal-only after launch; only the
+  user-facing default URL changes.
+
+---
+
+### SPEC_KITTY_SYNC_DISABLE
+
+Force the sync surface **off** regardless of any opt-in.
+
+**Purpose**: A hard kill switch. When set to a truthy value it wins over
+`SPEC_KITTY_ENABLE_SAAS_SYNC` — sync stays inactive even if the opt-in flag is
+also set (disable wins). Because sync is already inactive by default, this is
+only meaningful on a machine that has opted in and wants a per-invocation or
+per-shell override back to off.
+
+**Example**:
+```bash
+export SPEC_KITTY_SYNC_DISABLE=1
+spec-kitty sync status   # reports inactive
+```
+
+### SPEC_KITTY_SYNC_MINIMAL_IMPORT
+
+Force the sync surface **off** and skip its heavy imports.
+
+**Purpose**: Set by the daemon child to avoid eager heavy imports during spawn;
+as an operator toggle it behaves like `SPEC_KITTY_SYNC_DISABLE` for arming
+purposes — it forces sync inactive, and disable wins over the opt-in.
+
+**Example**:
+```bash
+export SPEC_KITTY_SYNC_MINIMAL_IMPORT=1
+```
+
+### Sync activation precedence
+
+Whether the legacy local-sync surface is *armed* is a single predicate:
+
+```
+sync_active = SPEC_KITTY_ENABLE_SAAS_SYNC AND NOT (SPEC_KITTY_SYNC_DISABLE OR SPEC_KITTY_SYNC_MINIMAL_IMPORT)
+```
+
+| `ENABLE_SAAS_SYNC` | `SYNC_DISABLE` / `SYNC_MINIMAL_IMPORT` | Sync active? |
+|---|---|---|
+| unset (default) | any | **no** (inactive by default) |
+| set (`1`) | unset | **yes** (armed) |
+| set (`1`) | set | **no** (disable wins) |
+
+Arming (`sync_active`) is strictly upstream of the per-project egress *consent*
+gate — it never replaces or weakens consent (see
+[ADR: egress-consent boundary](../adr/3.x/2026-08-04-1-egress-consent-boundary.md)).
+
+### SPEC_KITTY_PRE_REVIEW_GATE_DISABLE
+
+Disable the pre-review regression gate for `move-task --to for_review`.
+
+**Purpose**: This is a **gate** flag, not a sync flag. The synchronous
+pre-review regression gate that runs on the `for_review` transition previously
+rode the shared sync toggles; as of #2801 it has its own dedicated,
+independent env. Setting it to a truthy value skips the gate process-wide;
+the sync toggles above no longer affect it. A machine that disabled sync must
+still enforce the review gate — hence the clean separation.
+
+**Example**:
+```bash
+export SPEC_KITTY_PRE_REVIEW_GATE_DISABLE=1
+spec-kitty agent tasks move-task WP01 --to for_review
+```
+
+---
+
+## Release Channel
+
+### SPEC_KITTY_PRERELEASE
+
+Opt in to the pre-release (rc) consumer channel.
+
+**Purpose**: Default-off. Unset (the default), every "latest version" surface —
+`spec-kitty upgrade --agent-check`, the throttled startup nag — reports the newest
+**stable** release only, even when a newer release candidate exists on the configured
+index. Set to a truthy value and the newest PEP 440 pre-release is surfaced instead, with
+the proposed upgrade command a **pinned** `spec-kitty-cli==<rc>` install — never a floating
+`--pre` flag. See [ADR: default-off rc release channel](../adr/3.x/2026-08-16-4-rc-release-channel.md).
+
+**Example**:
+```bash
+export SPEC_KITTY_PRERELEASE=1
+spec-kitty upgrade --agent-check
+```
+
+Or, once, in `.kitty.env` — no per-shell export needed:
+```bash
+# .kittify/.kitty.env or ${SPEC_KITTY_HOME}/.kitty.env
+SPEC_KITTY_PRERELEASE=1
+```
+
+**Check the active channel**:
+```bash
+spec-kitty doctor channel
+```
+
+**See also**: [ADR: default-off rc release channel](../adr/3.x/2026-08-16-4-rc-release-channel.md).
+
+---
+
+## The `.kitty.env` file
+
+Most `SPEC_KITTY_*` variables above can be set **once** in `.kitty.env` instead of a
+per-shell `export`. This is not a new mechanism per variable — it is a single, generic
+pre-import loader that seeds `os.environ` before any other `spec-kitty` module is imported,
+so every existing reader (all ~88 of them) sees the value with no code change.
+
+**Two tiers**, later overriding earlier:
+
+| Tier | Location | Scope |
+|---|---|---|
+| Home | `${SPEC_KITTY_HOME}/.kitty.env` | Machine-wide default (all projects) |
+| Repo | `<repo>/.kittify/.kitty.env` | This repository only — overrides the home tier |
+
+Precedence is **real shell env > per-repo tier > home tier**: an already-exported shell
+variable always wins over anything in either file. `.kittify/config.yaml` carries the single
+pointer `env_file: ${SPEC_KITTY_HOME}/.kitty.env`, resolved once at bootstrap; there is no
+separate `CONFIG_HOME`-style variable.
+
+**Format** is plain `KEY=VALUE`, one per line; `#` comments and blank lines are ignored; an
+optional leading `export ` is stripped so the file stays shell-sourceable; one layer of
+surrounding quotes is stripped from the value:
+
+```bash
+# .kittify/.kitty.env
+SPEC_KITTY_ENABLE_SAAS_SYNC=1
+SPEC_KITTY_SAAS_URL=https://spec-kitty-dev.fly.dev
+# SPEC_KITTY_SAAS_TOKEN=       (secret-shaped vars are provisioned as commented templates —
+#                                fill in by hand; never auto-populated with a live value)
+```
+
+**Fail policy**: an absent file is normal (the default state for almost every project) and
+is silently skipped; a *present but unreadable* file fails loud, naming the path — because it
+gates authentication. A malformed line is skipped with a debug log, never aborts startup.
+`SPEC_KITTY_HOME` — the variable that *locates* the home-tier file — cannot be set from
+inside the file it locates; a line defining it there is dropped with a warning.
+
+**Provisioning**: `spec-kitty upgrade` runs an idempotent migration that creates the
+per-repo scaffold, registers the `env_file` pointer, and adds `.kitty.env` to both
+`.gitignore` and `.claudeignore` — it never seeds `SPEC_KITTY_PACKS_ROOT` (see that
+variable's entry above) and never writes a secret *value*.
+
+**Check health**:
+```bash
+spec-kitty doctor env-file
+```
+Reports presence, resolved tier, and ignore-rule coverage per file; a governed var's value
+is only ever printed when it is on the fail-closed printable-var allowlist — everything else
+shows presence and tier only.
+
+**See also**: [ADR: operator config env-expansion seam](../adr/3.x/2026-08-16-5-operator-config-env-expansion-seam.md),
+[Configuration Reference § env_file Pointer](configuration.md#env_file-pointer),
+[Team Kitty (SaaS) architecture](../architecture/team-kitty-saas.md).
+
+---
+
+## Output and UX
+
+### SPEC_KITTY_NO_NAG
+
+Disable CLI upgrade check notices.
+
+**Purpose**: Suppress human upgrade notices for the current shell. This also
+keeps JSON, quiet, help, version, CI, and non-TTY output clean.
+
+**Example**:
+```bash
+export SPEC_KITTY_NO_NAG=1
+spec-kitty next --agent claude --mission my-mission --json
+```
+
+### SPEC_KITTY_NAG_THROTTLE_SECONDS
+
+Override the minimum interval between upgrade checks.
+
+**Purpose**: Tune local upgrade-check cadence. Values outside the supported
+range fall back to the default silently.
+
+**Example**:
+```bash
+export SPEC_KITTY_NAG_THROTTLE_SECONDS=86400
+spec-kitty upgrade --cli
+```
+
+### SPEC_KITTY_UPGRADE_DISABLED
+
+Disable the launch-readiness upgrade UX.
+
+**Purpose**: Hard kill switch for the interactive readiness prompt and
+auto-upgrade path. It is evaluated per invocation and is not persisted.
+
+**Example**:
+```bash
+export SPEC_KITTY_UPGRADE_DISABLED=1
+spec-kitty upgrade --cli
+```
+
+### SPEC_KITTY_UPGRADE_AUTO
+
+Attempt safe auto-upgrade without prompting when an upgrade is available.
+
+**Purpose**: Per-invocation override equivalent to choosing "Always keep me up
+to date". Auto-upgrade still only runs for known-safe install methods such as
+`pipx`, `uv tool`, Homebrew, and pip installs. Unknown or source installs print
+manual guidance instead of mutating anything.
+
+**Example**:
+```bash
+export SPEC_KITTY_UPGRADE_AUTO=1
+spec-kitty upgrade --cli
+```
+
+### SPEC_KITTY_UPGRADE_NEVER_ASK
+
+Suppress the launch-readiness upgrade prompt.
+
+**Purpose**: Per-invocation override equivalent to choosing "Never ask again".
+It does not rewrite the persisted cache unless the user chooses that option at
+the interactive prompt.
+
+**Example**:
+```bash
+export SPEC_KITTY_UPGRADE_NEVER_ASK=1
+spec-kitty upgrade --cli
+```
+
+### SPEC_KITTY_SIMPLE_HELP
+
+Request a simpler help presentation.
+
+**Purpose**: Reduce the formatted help surface for terminals or wrappers that prefer plainer output.
+
+**Example**:
+```bash
+export SPEC_KITTY_SIMPLE_HELP=1
+spec-kitty --help
+```
+
+### SPEC_KITTY_NO_BANNER
+
+Suppress the startup banner.
+
+**Purpose**: Useful for scripts, screenshots, or wrappers that want less decorative output.
+
+**Example**:
+```bash
+export SPEC_KITTY_NO_BANNER=1
+spec-kitty init my-project --ai claude
+```
+
+---
+
+## Selector / Compatibility Toggles
+
+### SPECIFY_REPO_ROOT
+
+Override repository-root discovery for certain internal path-resolution flows.
+
+**Purpose**: Primarily useful for advanced development or unusual wrapper setups.
+
+**Example**:
+```bash
+export SPECIFY_REPO_ROOT=/path/to/repo
+spec-kitty verify-setup
+```
+
+### SPEC_KITTY_SUPPRESS_FEATURE_DEPRECATION
+
+This variable is now inert. The `--feature` alias has been hard-removed from all
+user-facing commands as of this release. No deprecation warnings are emitted;
+this variable has no effect. Operators who have this set in their environment may
+safely unset it.
+
+**Previously**: Suppressed warnings for the deprecated `--feature` alias.
+
+### SPEC_KITTY_SUPPRESS_MISSION_TYPE_DEPRECATION
+
+Suppress warnings for the deprecated mission-type alias surfaces.
+
+**Purpose**: Only for transitional automation or compatibility harnesses.
+
+---
+
+## External Tool Convention
+
+### CODEX_HOME (legacy only)
+
+Legacy Codex prompt-home override.
+
+This is a **Codex CLI convention**, not a Spec Kitty variable. Current Spec
+Kitty Codex support uses project-local agent skills under
+`.agents/skills/spec-kitty.<command>/SKILL.md`; do not set `CODEX_HOME` for
+current Spec Kitty command-skill installs.
+
+**Legacy-only example**:
+```bash
+export CODEX_HOME="/path/to/legacy/codex-home"
+```
+
+---
+
+## Test-Only Variables
+
+The codebase also contains test and harness overrides such as `SPEC_KITTY_TEST_MODE`, `SPEC_KITTY_CLI_VERSION`, and `SPEC_KITTY_AUTORETRY`. Those are intentionally omitted from day-to-day operator guidance because they exist for tests, CI fixtures, or internal retry harnesses rather than normal end-user workflows.
+
+---
+
+## Summary Table
+
+| Variable | Purpose | Example Value |
+|----------|---------|---------------|
+| `SPEC_KITTY_HOME` | Override shared runtime home; locates the home-tier `.kitty.env` | `$HOME/.spec-kitty-dev` |
+| `SPEC_KITTY_PACKS_ROOT` | Override built-in pack root resolution (never seeded by the `.kitty.env` scaffold) | `/opt/spec-kitty-packs` |
+| `SPEC_KITTY_TEMPLATE_ROOT` | Use a local template checkout | `/path/to/spec-kitty` |
+| `SPECIFY_TEMPLATE_REPO` | Use a custom remote template repo | `org/templates` |
+| `SPEC_KITTY_NON_INTERACTIVE` | Disable prompts | `1` |
+| `SPEC_KITTY_WORKTREE_REMOVAL_DELAY` | Delay worktree cleanup | `10` |
+| `SPEC_KITTY_ENABLE_SAAS_SYNC` | Opt in to hosted sync/auth flows (inactive by default) | `1` |
+| `SPEC_KITTY_SYNC_DISABLE` | Force sync off (disable wins over the opt-in) | `1` |
+| `SPEC_KITTY_SYNC_MINIMAL_IMPORT` | Force sync off + skip heavy imports (disable wins) | `1` |
+| `SPEC_KITTY_PRE_REVIEW_GATE_DISABLE` | Disable the pre-review regression gate (gate flag, not sync) | `1` |
+| `SPEC_KITTY_SAAS_URL` | Override hosted base URL | `https://spec-kitty-dev.fly.dev` |
+| `SPEC_KITTY_PRERELEASE` | Opt in to the pre-release (rc) consumer channel | `1` |
+| `SPEC_KITTY_NO_NAG` | Disable upgrade notices | `1` |
+| `SPEC_KITTY_NAG_THROTTLE_SECONDS` | Override upgrade-check cadence | `86400` |
+| `SPEC_KITTY_UPGRADE_DISABLED` | Disable upgrade readiness UX | `1` |
+| `SPEC_KITTY_UPGRADE_AUTO` | Enable safe auto-upgrade override | `1` |
+| `SPEC_KITTY_UPGRADE_NEVER_ASK` | Suppress upgrade prompt override | `1` |
+| `SPEC_KITTY_SIMPLE_HELP` | Use simpler help output | `1` |
+| `SPEC_KITTY_NO_BANNER` | Suppress startup banner | `1` |
+| `SPECIFY_REPO_ROOT` | Override repo-root discovery | `/path/to/repo` |
+| `SPEC_KITTY_SUPPRESS_FEATURE_DEPRECATION` | **Inert** — `--feature` alias removed; no warnings emitted | N/A |
+| `SPEC_KITTY_SUPPRESS_MISSION_TYPE_DEPRECATION` | Silence deprecated mission-type warnings | `1` |
+| `CODEX_HOME` | Legacy Codex CLI prompt-home override | Legacy only; current Codex skills live under `.agents/skills/` |
+
+---
+
+## See Also
+
+- [Configuration](configuration.md) — Configuration file reference, including the `env_file` pointer
+- [CLI Commands](cli-commands.md) — Command line reference
+- [Non-Interactive Init](../guides/how-to/installation/non-interactive-init.md) — Common automation patterns
+- [ADR: operator config env-expansion seam](../adr/3.x/2026-08-16-5-operator-config-env-expansion-seam.md) — the `.kitty.env` / provenance-token mechanism
+- [ADR: default-off rc release channel](../adr/3.x/2026-08-16-4-rc-release-channel.md) — `SPEC_KITTY_PRERELEASE`
+- [Team Kitty (SaaS) architecture](../architecture/team-kitty-saas.md) — the end-to-end hosted-sync flow these variables gate
+
+## Getting Started
+
+- [Claude Code Workflow](../guides/tutorials/claude-code-workflow.md)
+
+## Practical Usage
+
+- [Non-Interactive Init](../guides/how-to/installation/non-interactive-init.md)
+- [Install Spec Kitty](../guides/how-to/installation/install-spec-kitty.md)

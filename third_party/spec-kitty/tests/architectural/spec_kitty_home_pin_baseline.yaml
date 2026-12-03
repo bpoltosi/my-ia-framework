@@ -1,0 +1,48 @@
+generated_by: tests/architectural/_home_pin_scan.py
+regeneration_command: python -m tests.architectural._home_pin_scan --root tests --frozen-at-sha
+  <sha> --owed-to '#3121' --exempt-module tests.architectural._home_pin_exempt
+census_key_set_sha256: e2604836e22c59476a83adcddab655fc970f6802a15b2835ea6c7fe35129efdd
+exempt_set_sha256: b205baff23d0b77f15c61a5427734476b34d8e946326fc396fcf90ce17e14f9c
+tombstones:
+- - delivery/test_body_queue_purge_differential_3030.py
+  - _isolated_home
+  - monkeypatch . setenv ( , str ( tmp_path / ) )
+- - delivery/test_nfr003_predicate_cost_3030.py
+  - _consent
+  - monkeypatch . setenv ( , str ( home ) )
+- - delivery/test_per_project_report_3030.py
+  - _home
+  - monkeypatch . setenv ( , str ( home ) )
+- - sync/test_body_drain_consent_3030.py
+  - _isolated_home
+  - monkeypatch . setenv ( , str ( tmp_path / ) )
+- - sync/test_body_upload_consent_3030.py
+  - _isolated_home
+  - monkeypatch . setenv ( , str ( home ) )
+- - sync/test_daemon_publish_consent_3030.py
+  - _isolated_home
+  - monkeypatch . setenv ( , str ( home ) )
+- - sync/test_legacy_queue_precondition_3030.py
+  - test_a_credentials_read_failure_is_not_evidence
+  - monkeypatch . setenv ( , str ( tmp_path / ) )
+- - sync/test_routing.py
+  - test_opt_out_purge_targets_the_same_stores_the_drain_reads
+  - monkeypatch . setenv ( , str ( tmp_path / ) )
+- - upgrade/migrations/test_m_0_6_7_ensure_missions.py
+  - test_detect_skips_when_global_runtime_is_configured
+  - monkeypatch . setenv ( , str ( home ) )
+- - upgrade/migrations/test_m_0_6_7_ensure_missions.py
+  - test_detect_still_repairs_metadata_less_legacy_repo
+  - monkeypatch . setenv ( , str ( home ) )
+- - upgrade/test_compat.py
+  - test_uses_centralized_runtime_does_not_assume_metadata_less_repo_is_2x
+  - monkeypatch . setenv ( , str ( home ) )
+- - upgrade/test_compat.py
+  - test_uses_centralized_runtime_treats_metadata_less_worktree_as_runtime_managed
+  - monkeypatch . setenv ( , str ( home ) )
+- - upgrade/test_m_0_12_0_documentation_mission_unit.py
+  - test_detect_skips_when_global_runtime_is_configured
+  - monkeypatch . setenv ( , str ( home ) )
+- - upgrade/test_m_0_12_0_documentation_mission_unit.py
+  - test_detect_still_repairs_metadata_less_legacy_repo
+  - monkeypatch . setenv ( , str ( home ) )

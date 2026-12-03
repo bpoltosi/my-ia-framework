@@ -1,0 +1,366 @@
+{
+  "_comment": "Construction-derived CI-topology census (mission ci-topology-shrink, NFR-006). 'worklist' is the FR-001 authority: every src/specify_cli/* dir with >= t_loc LOC that no src-backed dorny filter group claims. Re-derived live by tests.architectural._gate_coverage.live_derived_worklist(); WP02's test_ci_topology_worklist.py asserts census.worklist == live_derived_worklist(), so a stale/hand-trimmed census reds. Regenerate with: uv run python -m tests.architectural._gate_coverage --emit-census",
+  "t_loc": 500,
+  "rule": "D in worklist iff D is a direct child directory of src/specify_cli/ AND sum(LOC of *.py under D) >= t_loc AND no src-backed dorny filter group (excluding any_src) globs src/specify_cli/<D>/.",
+  "worklist": [
+    {
+      "dir": "audit",
+      "cone_roots": [
+        "tests/audit",
+        "tests/specify_cli/audit"
+      ],
+      "target_group": "auth_audit_git",
+      "target_shard": "auth-audit-git"
+    },
+    {
+      "dir": "auth",
+      "cone_roots": [
+        "tests/auth"
+      ],
+      "target_group": "auth_audit_git",
+      "target_shard": "auth-audit-git"
+    },
+    {
+      "dir": "bulk_edit",
+      "cone_roots": [
+        "tests/specify_cli/bulk_edit"
+      ],
+      "target_group": "agent_surface",
+      "target_shard": "specify-cli-rest"
+    },
+    {
+      "dir": "calibration",
+      "cone_roots": [
+        "tests/calibration"
+      ],
+      "target_group": "governance",
+      "target_shard": "misc"
+    },
+    {
+      "dir": "compat",
+      "cone_roots": [
+        "tests/specify_cli/compat"
+      ],
+      "target_group": "lifecycle",
+      "target_shard": "specify-cli-heavy"
+    },
+    {
+      "dir": "context",
+      "cone_roots": [
+        "tests/context",
+        "tests/specify_cli/context"
+      ],
+      "target_group": "governance",
+      "target_shard": "misc"
+    },
+    {
+      "dir": "contracts",
+      "cone_roots": [
+        "tests/specify_cli/contracts"
+      ],
+      "target_group": "governance",
+      "target_shard": "misc"
+    },
+    {
+      "dir": "decisions",
+      "cone_roots": [
+        "tests/specify_cli/decisions"
+      ],
+      "target_group": "closeout",
+      "target_shard": "misc"
+    },
+    {
+      "dir": "distribution",
+      "cone_roots": [
+        "tests/specify_cli/distribution"
+      ],
+      "target_group": "lifecycle",
+      "target_shard": "specify-cli-heavy"
+    },
+    {
+      "dir": "doc_analysis",
+      "cone_roots": [],
+      "target_group": "closeout",
+      "target_shard": "misc"
+    },
+    {
+      "dir": "doctrine",
+      "cone_roots": [
+        "tests/specify_cli/doctrine"
+      ],
+      "target_group": "governance",
+      "target_shard": "misc"
+    },
+    {
+      "dir": "dossier",
+      "cone_roots": [
+        "tests/dossier",
+        "tests/specify_cli/dossier"
+      ],
+      "target_group": "agent_surface",
+      "target_shard": "specify-cli-rest"
+    },
+    {
+      "dir": "events",
+      "cone_roots": [
+        "tests/specify_cli/events"
+      ],
+      "target_group": "platform",
+      "target_shard": "specify-cli-rest"
+    },
+    {
+      "dir": "git",
+      "cone_roots": [
+        "tests/git",
+        "tests/git_ops",
+        "tests/specify_cli/git"
+      ],
+      "target_group": "auth_audit_git",
+      "target_shard": "auth-audit-git"
+    },
+    {
+      "dir": "identity",
+      "cone_roots": [
+        "tests/specify_cli/identity"
+      ],
+      "target_group": "platform",
+      "target_shard": "specify-cli-rest"
+    },
+    {
+      "dir": "intake",
+      "cone_roots": [],
+      "target_group": "platform",
+      "target_shard": "specify-cli-rest"
+    },
+    {
+      "dir": "invocation",
+      "cone_roots": [
+        "tests/invocation",
+        "tests/specify_cli/invocation"
+      ],
+      "target_group": "lifecycle",
+      "target_shard": "specify-cli-heavy"
+    },
+    {
+      "dir": "migration",
+      "cone_roots": [
+        "tests/migration",
+        "tests/specify_cli/migration"
+      ],
+      "target_group": "lifecycle",
+      "target_shard": "specify-cli-heavy"
+    },
+    {
+      "dir": "mission_loader",
+      "cone_roots": [
+        "tests/unit/mission_loader"
+      ],
+      "target_group": "platform",
+      "target_shard": "specify-cli-rest"
+    },
+    {
+      "dir": "mission_v1",
+      "cone_roots": [
+        "tests/specify_cli/mission_v1"
+      ],
+      "target_group": "platform",
+      "target_shard": "specify-cli-rest"
+    },
+    {
+      "dir": "orchestrator_api",
+      "cone_roots": [
+        "tests/specify_cli/orchestrator_api"
+      ],
+      "target_group": "agent_surface",
+      "target_shard": "specify-cli-rest"
+    },
+    {
+      "dir": "ownership",
+      "cone_roots": [
+        "tests/specify_cli/ownership"
+      ],
+      "target_group": "governance",
+      "target_shard": "misc"
+    },
+    {
+      "dir": "paths",
+      "cone_roots": [
+        "tests/paths"
+      ],
+      "target_group": "platform",
+      "target_shard": "specify-cli-rest"
+    },
+    {
+      "dir": "policy",
+      "cone_roots": [
+        "tests/policy"
+      ],
+      "target_group": "governance",
+      "target_shard": "misc"
+    },
+    {
+      "dir": "readiness",
+      "cone_roots": [
+        "tests/readiness",
+        "tests/specify_cli/readiness"
+      ],
+      "target_group": "closeout",
+      "target_shard": "misc"
+    },
+    {
+      "dir": "retrospective",
+      "cone_roots": [
+        "tests/retrospective",
+        "tests/specify_cli/retrospect",
+        "tests/specify_cli/retrospective"
+      ],
+      "target_group": "closeout",
+      "target_shard": "misc"
+    },
+    {
+      "dir": "saas_client",
+      "cone_roots": [
+        "tests/specify_cli/saas_client"
+      ],
+      "target_group": "platform",
+      "target_shard": "specify-cli-rest"
+    },
+    {
+      "dir": "session_presence",
+      "cone_roots": [
+        "tests/specify_cli/session_presence"
+      ],
+      "target_group": "platform",
+      "target_shard": "specify-cli-rest"
+    },
+    {
+      "dir": "skills",
+      "cone_roots": [
+        "tests/specify_cli/skills"
+      ],
+      "target_group": "agent_surface",
+      "target_shard": "specify-cli-rest"
+    },
+    {
+      "dir": "task_utils",
+      "cone_roots": [],
+      "target_group": "platform",
+      "target_shard": "specify-cli-rest"
+    },
+    {
+      "dir": "tasks",
+      "cone_roots": [
+        "tests/tasks"
+      ],
+      "target_group": "closeout",
+      "target_shard": "misc"
+    },
+    {
+      "dir": "template",
+      "cone_roots": [
+        "tests/test_template"
+      ],
+      "target_group": "lifecycle",
+      "target_shard": "specify-cli-heavy"
+    },
+    {
+      "dir": "tracker",
+      "cone_roots": [
+        "tests/tracker"
+      ],
+      "target_group": "agent_surface",
+      "target_shard": "specify-cli-rest"
+    },
+    {
+      "dir": "validators",
+      "cone_roots": [],
+      "target_group": "governance",
+      "target_shard": "misc"
+    },
+    {
+      "dir": "widen",
+      "cone_roots": [
+        "tests/specify_cli/widen"
+      ],
+      "target_group": "closeout",
+      "target_shard": "misc"
+    },
+    {
+      "dir": "workspace",
+      "cone_roots": [
+        "tests/specify_cli/workspace"
+      ],
+      "target_group": "platform",
+      "target_shard": "specify-cli-rest"
+    }
+  ],
+  "mapped_dirs": [
+    "acceptance",
+    "agent_utils",
+    "audit",
+    "auth",
+    "bulk_edit",
+    "calibration",
+    "charter_runtime",
+    "cli",
+    "compat",
+    "context",
+    "contracts",
+    "coordination",
+    "core",
+    "dashboard",
+    "decisions",
+    "delivery",
+    "distribution",
+    "doc_analysis",
+    "doctrine",
+    "doctrine_synthesizer",
+    "dossier",
+    "event_journal",
+    "events",
+    "git",
+    "identity",
+    "intake",
+    "invocation",
+    "lanes",
+    "merge",
+    "migration",
+    "mission_loader",
+    "mission_v1",
+    "missions",
+    "orchestrator_api",
+    "ownership",
+    "paths",
+    "policy",
+    "post_merge",
+    "readiness",
+    "release",
+    "retrospective",
+    "review",
+    "runtime",
+    "saas",
+    "saas_client",
+    "session_presence",
+    "skills",
+    "state",
+    "status",
+    "sync",
+    "task_utils",
+    "tasks",
+    "template",
+    "tool_surface",
+    "tracker",
+    "upgrade",
+    "validators",
+    "widen",
+    "workspace"
+  ],
+  "arch_blind_groups": [],
+  "timings_baseline": {
+    "fast_core_misc_min": 17.0,
+    "arch_shard_min": 12.3,
+    "critical_path_min": 29.4,
+    "next_lane_min": 13.6,
+    "source_run_id": 28705381819
+  }
+}

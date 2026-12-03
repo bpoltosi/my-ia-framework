@@ -1,0 +1,311 @@
+#!/usr/bin/env python3
+"""Pure helpers backing ``acceptance.collect_feature_summary`` (CC25).
+
+WP04 (coord-authority-trio-degod-01KX7094) / T021: extracted from
+``acceptance/__init__.py`` to bring ``collect_feature_summary`` and
+``_build_recommended_fix_order`` under the S3776 <=15 complexity gate. Every
+function here is a deterministic transform over already-resolved inputs (a
+``WorkPackage``, a lane snapshot, an already-loaded ``mission`` object, or
+plain lists/dicts) — no filesystem or git I/O of its own. The orchestrator
+(``acceptance.collect_feature_summary``) stays responsible for resolving
+directories, iterating work packages, and calling into the seam; it delegates
+the per-WP state/metadata-issue computation, the mission path-convention
+evaluation, and the final recommendation ordering to the functions below.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from specify_cli.config.path_conventions import load_project_path_conventions
+from specify_cli.mission import get_deliverables_path
+from specify_cli.status_lanes import has_operator_provenance, is_acceptable_ending
+from specify_cli.task_utils import WorkPackage
+from specify_cli.validators.paths import _normalize_path_token, artifact_tokens_for_mission, validate_mission_paths
+
+from .gates_core import AcceptanceCheckDiagnostic
+
+# The active-work lanes: a WP in one of these is still in flight, so the
+# strict-metadata gate requires the active-phase artifacts (``assignee`` and the
+# live-shell ``shell_pid``). A terminal (done/approved) WP is exempt — the
+# ``assignee`` and ``shell_pid`` gates key on exactly this set (#2369).
+_ACTIVE_METADATA_LANES = frozenset({"doing", "in_progress", "for_review"})
+
+_PATH_CONVENTIONS_NOT_SATISFIED = "Path conventions not satisfied."
+
+
+@dataclass
+class WorkPackageState:
+    work_package_id: str
+    lane: str
+    title: str
+    path: str
+    has_lane_entry: bool
+    latest_lane: str | None
+    metadata: dict[str, str | None] = field(default_factory=dict)
+    #: Operator-authored cancellation provenance carried from the reduced
+    #: snapshot at the bucketing seam (WP02 / FR-001). The provenance-free
+    #: ``lane -> [wp_id]`` bucket cannot distinguish a canceled WP with an
+    #: operator reason from a synthetic one; carrying the flag per-WP here lets
+    #: the acceptable-ending decision for the ``canceled`` case be made per-WP
+    #: rather than lane-level. ``False`` for every non-canceled WP.
+    has_operator_provenance: bool = False
+
+
+def build_work_package_state(
+    wp: WorkPackage,
+    wp_id: str,
+    wp_snapshot: Mapping[str, Any] | None,
+    *,
+    repo_root: Path,
+    strict_metadata: bool,
+) -> tuple[WorkPackageState, list[str]]:
+    """Pure: build one WP's summary state + its metadata-gate issues.
+
+    ``wp`` supplies authored presentation fields only; ``wp_snapshot`` supplies
+    every runtime field. Both are already-resolved inputs, so this function
+    performs no filesystem or event-log I/O of its own.
+    """
+    title = (wp.title or "").strip('"')
+    snapshot = wp_snapshot or {}
+    lane_value = snapshot.get("lane")
+    canonical_lane = str(lane_value) if lane_value is not None else None
+    bucket_lane = canonical_lane if canonical_lane is not None else "planned"
+    metadata: dict[str, str | None] = {
+        "lane": canonical_lane,
+        "agent": str(snapshot["agent"]) if snapshot.get("agent") is not None else None,
+        "assignee": str(snapshot["assignee"]) if snapshot.get("assignee") is not None else None,
+        "shell_pid": str(snapshot["shell_pid"]) if snapshot.get("shell_pid") is not None else None,
+    }
+
+    metadata_issues: list[str] = []
+    if strict_metadata:
+        if not metadata["agent"]:
+            metadata_issues.append(f"{wp_id}: missing agent in canonical runtime state")
+        # ``shell_pid`` identifies the live interactive shell that claimed a WP
+        # in ``spec-kitty next`` — an artifact of the ACTIVE-work phase, and one
+        # the orchestrator executor never stamps. Require it (and ``assignee``)
+        # only for active lanes: a terminal (done/approved) WP has no live
+        # shell, so demanding it there is a false positive that blocks every
+        # orchestrator-completed mission from passing accept (#2369).
+        if canonical_lane in _ACTIVE_METADATA_LANES:
+            if not metadata["assignee"]:
+                metadata_issues.append(f"{wp_id}: missing assignee in canonical runtime state")
+            if not metadata["shell_pid"]:
+                metadata_issues.append(f"{wp_id}: missing shell_pid in canonical runtime state")
+
+    state = WorkPackageState(
+        work_package_id=wp_id,
+        lane=bucket_lane,
+        title=title,
+        path=str(wp.path.relative_to(repo_root)),
+        has_lane_entry=canonical_lane is not None,
+        latest_lane=canonical_lane,
+        metadata=metadata,
+        # Read provenance through the single shared accessor (no inlined
+        # ``reason_source == "operator"``); ``False`` for every non-canceled WP.
+        has_operator_provenance=has_operator_provenance(wp_snapshot),
+    )
+    return state, metadata_issues
+
+
+def build_canceled_wp_report(
+    wp_id: str, wp_snapshot: Mapping[str, Any] | None
+) -> dict[str, str] | None:
+    """Return the ``canceled_wps`` report entry for an operator-canceled WP, else ``None``.
+
+    Pure builder for the NFR-003 ``accept --json`` ``canceled_wps`` array: an
+    accept-eligible (operator-provenance) canceled WP yields the pinned shape
+    ``{wp_id, reason, actor, at}`` read from the reduced snapshot slots
+    (``cancellation_reason`` / ``actor`` / ``last_transition_at``); every other
+    WP — including a synthetic cancellation, which stays a blocker, not a report
+    entry — yields ``None``. Provenance is decided through the single shared
+    :func:`has_operator_provenance` accessor.
+    """
+    if not has_operator_provenance(wp_snapshot):
+        return None
+    snapshot = wp_snapshot or {}
+    return {
+        "wp_id": wp_id,
+        "reason": str(snapshot.get("cancellation_reason") or ""),
+        "actor": str(snapshot.get("actor") or ""),
+        "at": str(snapshot.get("last_transition_at") or ""),
+    }
+
+
+def _path_prefix_for_mission(mission: Any, feature_dir: Path) -> str | None:
+    if getattr(mission, "domain", None) != "research":
+        return None
+    path = get_deliverables_path(feature_dir, mission_slug=feature_dir.name)
+    return str(path) if path is not None else None
+
+
+def evaluate_path_conventions(
+    mission: Any,
+    repo_root: Path,
+    feature_dir: Path,
+    planning_read_dir: Path,
+    *,
+    strict_metadata: bool,
+) -> tuple[list[str], str | None, frozenset[str]]:
+    """Evaluate mission path conventions; returns (path_violations, warning, dedup_tokens).
+
+    Mission path conventions block acceptance by default, but under
+    ``--lenient`` (``strict_metadata=False``) they are advisory: surfaced as a
+    non-blocking warning instead of a hard ``path_violations`` entry so repos
+    with a non-default layout (e.g. a Go service using ``internal/`` with no
+    top-level ``tests/``) can be accepted with ``accept --lenient`` rather than
+    the empty-directory workaround (issue #1892). ``validate_mission_paths`` is
+    invoked non-strict here so the caller owns the blocking decision rather
+    than catching a raise. When ``mission`` has no path conventions this is a
+    no-op: ``([], None, frozenset())``.
+
+    ``dedup_tokens`` is a pure query result, not a side effect: it is the
+    FR-002 dedup token set — normalized tokens that are BOTH a resolved
+    artifact-tagged missing path AND a declared mission artifact (via WP01's
+    ``artifact_tokens_for_mission`` membership check, rather than relying on
+    the placeholder-value branch happening not to collide with a real artifact
+    token). It is only ever non-empty inside the ``strict_metadata=True``
+    branch. This function never mutates a caller-owned list; the caller
+    (``acceptance.collect_feature_summary``) is responsible for applying
+    ``dedup_tokens`` to its own ``missing_optional`` list explicitly, e.g.::
+
+        missing_optional = [
+            entry for entry in missing_optional
+            if _normalize_path_token(entry) not in dedup_tokens
+        ]
+    """
+    if not (mission and mission.config.paths):
+        return [], None, frozenset()
+
+    # Mission-artifact paths (e.g. ``contracts/``) live on the PRIMARY mission
+    # surface, not the repo root — resolve them via the canonical
+    # ``planning_read_dir`` seam (same surface ``_missing_artifacts`` uses),
+    # never ``repo_root`` (#2115 / #1716 residual). Build paths stay repo-root.
+    path_result = validate_mission_paths(
+        mission,
+        repo_root,
+        strict=False,
+        path_prefix=_path_prefix_for_mission(mission, feature_dir),
+        feature_dir=planning_read_dir,
+        path_overrides=load_project_path_conventions(repo_root),
+    )
+    if not path_result.missing_paths:
+        return [], None, frozenset()
+    if strict_metadata:
+        # FR-002: ``contracts/`` (and any other token declared under BOTH
+        # ``artifacts.optional`` and ``paths.deliverables``) must not be
+        # reported through both a non-blocking ``optional_missing`` warning
+        # AND a blocking ``path_violations`` entry — the blocking side wins.
+        # Structurally exclude non-artifact (placeholder) entries first via
+        # WP01's ``artifact_tokens_for_mission`` membership check, rather than
+        # relying on the placeholder values happening not to collide with a
+        # real artifact token.
+        artifact_tokens = artifact_tokens_for_mission(mission)
+        dedup_tokens = frozenset(
+            _normalize_path_token(token)
+            for token in path_result.missing_artifact_tokens
+            if _normalize_path_token(token) in artifact_tokens
+        )
+        return [path_result.format_errors() or _PATH_CONVENTIONS_NOT_SATISFIED], None, dedup_tokens
+    return [], path_result.format_warnings() or _PATH_CONVENTIONS_NOT_SATISFIED, frozenset()
+
+
+def build_warnings(
+    *,
+    missing_optional: list[str],
+    path_violations: list[str],
+    path_convention_warning: str | None,
+) -> list[str]:
+    """Pure: assemble the summary's non-blocking warnings list."""
+    warnings: list[str] = []
+    if missing_optional:
+        warnings.append("Optional artifacts missing: " + ", ".join(missing_optional))
+    if path_violations:
+        warnings.append(_PATH_CONVENTIONS_NOT_SATISFIED)
+    elif path_convention_warning:
+        warnings.append(path_convention_warning)
+    return warnings
+
+
+def _has_blocked_check(blocked_checks: list[AcceptanceCheckDiagnostic], check: str) -> bool:
+    return any(item.check == check for item in blocked_checks)
+
+
+def _has_non_terminal_lane(lanes: dict[str, list[str]]) -> bool:
+    """True when any lane bucket holds a WP that is not unconditionally acceptable.
+
+    Routes the retired inlined ``{"approved", "done"}`` set through the single
+    acceptable-ending authority (FR-005 / directive 044). This is the
+    provenance-free ``lane -> [wp_id]`` recommended-fix view, so it evaluates the
+    predicate at ``has_provenance=False`` — identifying exactly the
+    unconditionally-acceptable ``approved``/``done`` lanes and treating every
+    other lane (``canceled`` included) as a fix candidate. The per-WP
+    provenance-aware acceptability decision lives on
+    ``AcceptanceSummary.all_done`` / ``.canceled_wps``.
+    """
+    return any(
+        wp_ids
+        for lane, wp_ids in lanes.items()
+        if not is_acceptable_ending(lane, has_provenance=False)
+    )
+
+
+def _has_issue_containing(issues: list[str], needle: str) -> bool:
+    return any(needle in issue for issue in issues)
+
+
+def _build_recommended_fix_order(
+    *,
+    lanes: dict[str, list[str]],
+    metadata_issues: list[str],
+    activity_issues: list[str],
+    unchecked_tasks: list[str],
+    needs_clarification: list[str],
+    missing_artifacts: list[str],
+    git_dirty: list[str],
+    path_violations: list[str],
+    blocked_checks: list[AcceptanceCheckDiagnostic],
+) -> list[str]:
+    """Pure: each independent trigger contributes exactly one message, in this
+    fixed order, regardless of which inputs the caller happened to populate."""
+    checks: list[tuple[bool, str]] = [
+        (bool(git_dirty), "Commit, stash, or discard working tree changes before acceptance."),
+        (
+            _has_blocked_check(blocked_checks, "mission_branch"),
+            "Switch to the mission branch or configured target branch named in the branch failure.",
+        ),
+        (bool(missing_artifacts), "Restore required mission artifacts before acceptance."),
+        (bool(metadata_issues), "Fix work-package metadata issues."),
+        (_has_non_terminal_lane(lanes), "Move all work packages to approved or done."),
+        (bool(unchecked_tasks), "Complete unchecked items in tasks.md."),
+        (bool(needs_clarification), "Resolve open NEEDS CLARIFICATION markers."),
+        (
+            _has_blocked_check(blocked_checks, "acceptance_matrix"),
+            "Create or restore kitty-specs/<mission>/acceptance-matrix.json.",
+        ),
+        (
+            _has_blocked_check(blocked_checks, "lanes_manifest"),
+            "Restore or regenerate kitty-specs/<mission>/lanes.json.",
+        ),
+        (
+            _has_issue_containing(activity_issues, "Evidence:"),
+            "Fill missing acceptance matrix evidence fields.",
+        ),
+        (
+            _has_issue_containing(activity_issues, "Acceptance matrix verdict is"),
+            "Resolve pending or failing acceptance matrix criteria and negative invariants.",
+        ),
+        (
+            _has_issue_containing(activity_issues, "Workflow run evidence required"),
+            "Add successful GitHub Actions run evidence for workflow changes.",
+        ),
+        (bool(path_violations), "Fix mission path convention violations."),
+    ]
+    return [message for triggered, message in checks if triggered]
+
+
+__all__: list[str] = []

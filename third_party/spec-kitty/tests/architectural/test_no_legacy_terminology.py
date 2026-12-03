@@ -1,0 +1,450 @@
+"""Architectural test: forbidden legacy terminology must not reappear.
+
+Locks in the rename performed by mission 01KSPN6C
+(rename-[forbidden]-to-status-commit). If either forbidden term
+reappears in the active-source surface (`src/`, `tests/`, `docs/`),
+CI fails and the PR is rejected.
+
+The forbidden terms are constructed via string concatenation in this
+module so the test file does not flag itself.
+"""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import pytest
+
+# Architectural invariant scan that shells out to ``git grep`` over the live
+# repo, so it carries both the architectural-gate marker and ``git_repo``
+# (Rule 1 of test_pytest_marker_correctness: git subprocess users must be
+# visible to CI's ``-m git_repo`` filter).
+# ``docs_scoped``: this test scans ``docs/`` content (``_SCAN_ROOTS`` below), so a
+# docs-only PR could newly-red it — it MUST run on the arch pole's docs-only trim.
+pytestmark = [pytest.mark.architectural, pytest.mark.git_repo, pytest.mark.docs_scoped]
+
+
+# Build forbidden terms from fragments so this test file does not contain
+# the literal strings (otherwise the test would flag itself).
+_FORBIDDEN_TERMS: tuple[str, ...] = (
+    "cere" + "mony",
+    "status" + "-writing",
+)
+
+
+_SCAN_ROOTS: tuple[str, ...] = ("src", "tests", "docs")
+_EXTENSIONS: tuple[str, ...] = ("*.py", "*.md", "*.yaml", "*.yml")
+
+# Paths excluded from the scan. kitty-specs/ contains historical mission
+# artifacts that are explicitly out of scope per spec C-001. Worktrees and
+# vendor directories are operational state.
+_EXCLUDED_PATH_FRAGMENTS: tuple[str, ...] = (
+    "kitty-specs/",
+    # docs/adr/ holds immutable historical decision records whose bodies are
+    # preserved byte-for-byte (NFR-001/C-002). Legacy terms in those snapshots
+    # are quoted history, not active prose — same historical-artifact rationale
+    # as the kitty-specs/ exemption above. The narrowness of this exemption
+    # (docs/adr/ only, not the rest of docs/) is pinned by
+    # test_docs_adr_exemption_is_narrow below.
+    "docs/adr/",
+    # packs/built-in/glossary_packs/ ships the built-in glossary pack, whose
+    # data faithfully carries the seed's DEPRECATED entries ("ceremony commit",
+    # "status-writing operation") and the `synonyms_to_avoid` list on "status
+    # commit" -- i.e. it *documents* the forbidden legacy terms as data, the
+    # same way this test's own `_FORBIDDEN_TERMS` construction or a dictionary
+    # defining a banned word does. That is quoted/cataloged terminology, not
+    # active prose using it -- the same historical-artifact rationale as the
+    # docs/adr/ exemption above, applied to glossary pack data instead of
+    # decision records. (The pack moved here from the retired
+    # `src/doctrine/glossary_packs/built-in/` location; `packs/` is not in
+    # `_SCAN_ROOTS` today, so this exemption is kept forward-correct at the
+    # pack's canonical home for when the pack tree enters the scan scope.)
+    "packs/built-in/glossary_packs/",
+    ".worktrees/",
+    ".venv/",
+    "node_modules/",
+    ".git/",
+    # The test file itself is excluded as a belt-and-suspenders measure;
+    # the string-fragment construction above is the primary self-flag defense.
+    "tests/architectural/test_no_legacy_terminology.py",
+)
+
+
+def _line_is_excluded(line: str) -> bool:
+    """True when a ``git grep`` hit line falls under an excluded path fragment.
+
+    A hit line has the form ``<path>:<line-number>:<content>``; a match is
+    excluded when any excluded fragment appears anywhere in it. Extracted as a
+    pure seam so the exclusion policy (including the narrow docs/adr/ exemption)
+    is testable without shelling out to git.
+    """
+    return any(fragment in line for fragment in _EXCLUDED_PATH_FRAGMENTS)
+
+
+def _repo_root() -> Path:
+    """Resolve the repository root by walking up to a .kittify/ marker."""
+    here = Path(__file__).resolve()
+    for parent in (here, *here.parents):
+        if (parent / ".kittify").is_dir():
+            return parent
+    raise RuntimeError("Could not locate repo root (no .kittify/ marker found).")
+
+
+def _grep_for(term: str) -> list[str]:
+    """Return all matching `<file>:<line>:<content>` lines for `term`.
+
+    Uses `git grep` so .gitignore exclusions apply automatically (excludes
+    .venv/, node_modules/, etc.). If git is unavailable, falls back to a
+    manual walk; this is a best-effort fallback for environments where the
+    test runs outside a checkout.
+    """
+    root = _repo_root()
+    cmd = [
+        "git",
+        "-C",
+        str(root),
+        "grep",
+        "--line-number",
+        "--fixed-strings",
+        term,
+        "--",
+        *(f"{r}/" for r in _SCAN_ROOTS),
+    ]
+    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    # git grep exits 1 when no matches, 0 when matches found, >1 on error.
+    if result.returncode == 1:
+        return []
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"git grep failed for term {term!r}: exit={result.returncode} "
+            f"stderr={result.stderr!r}"
+        )
+    return [line for line in result.stdout.splitlines() if not _line_is_excluded(line)]
+
+
+@pytest.mark.parametrize("term", _FORBIDDEN_TERMS)
+def test_forbidden_term_does_not_appear(term: str) -> None:
+    """Each forbidden legacy term must have zero occurrences in active source.
+
+    Excluded surfaces: kitty-specs/ historical artifacts, worktrees, vendor
+    directories. The test file itself is excluded via _EXCLUDED_PATH_FRAGMENTS
+    and via the string-fragment construction of _FORBIDDEN_TERMS.
+    """
+    hits = _grep_for(term)
+    if hits:
+        formatted = "\n  ".join(hits)
+        pytest.fail(
+            f"Forbidden legacy term {term!r} reappeared in active source.\n"
+            f"Canonical term is 'status commit' (see "
+            f".kittify/glossaries/spec_kitty_core.yaml).\n"
+            f"Hits ({len(hits)}):\n  {formatted}"
+        )
+
+
+def test_docs_adr_exemption_is_narrow() -> None:
+    """docs/adr/ is exempt as historical snapshots, but the rest of docs/ is not.
+
+    Regression for WP06 (mission 01KW3SBK): 117 historical ADRs moved from the
+    unscanned ``architecture/`` tree into the scanned ``docs/adr/`` tree. Their
+    bodies are immutable, byte-for-byte snapshots (NFR-001/C-002), so quoted
+    legacy terms inside them must not trip the guard — mirroring the existing
+    kitty-specs/ historical-artifact exemption.
+
+    This test pins the exemption as *narrow*: only ``docs/adr/`` is excluded.
+    Any other docs/ path (guides, architecture, a top-level docs page) must
+    still be scanned, so a real regression there is caught.
+    """
+    forbidden = _FORBIDDEN_TERMS[0]
+
+    # A hit inside docs/adr/ is treated as an immutable historical snapshot.
+    adr_hit = f"docs/adr/3.x/2026-04-17-1-some-decision.md:103:No inheritance {forbidden}."
+    assert _line_is_excluded(adr_hit), (
+        "docs/adr/ hits must be exempt — historical decision records are "
+        "immutable snapshots (NFR-001/C-002)."
+    )
+
+    # The rest of docs/ must remain in scope: an exemption here would be a
+    # blanket docs/ carve-out and a regression.
+    still_scanned = (
+        f"docs/guides/onboarding.md:7:Run the {forbidden} before merging.",
+        f"docs/architecture/overview.md:12:The {forbidden} step is required.",
+        f"docs/status-model.md:3:Avoid the legacy {forbidden} wording.",
+    )
+    for hit in still_scanned:
+        assert not _line_is_excluded(hit), (
+            f"Non-ADR docs path must still be scanned for legacy terms: {hit!r}. "
+            "The docs/adr/ exemption must not blanket-exempt all of docs/."
+        )
+
+
+# --------------------------------------------------------------------------- #
+# FR-016 / SC-011 -- lane-consolidation-sense "merge" drift-ratchet guard
+# --------------------------------------------------------------------------- #
+#
+# ``merge`` is a three-sense overloaded term (ADR
+# docs/adr/3.x/2026-07-23-2-post-consolidation-deferral-and-external-enforcement.md):
+# lane consolidation (E1, ``spec-kitty merge``'s LOCAL operation), branch
+# integration (``git merge``), and publish-to-origin. ADR
+# docs/adr/3.x/2026-07-30-1-consolidated-write-surface-and-consolidate-terminology.md
+# canonicalizes ``consolidate`` / ``consolidation`` for the lane-consolidation
+# sense (#3080 foundation) and grandfathers existing "merge" occurrences for
+# that sense pending the full #3080 rename.
+#
+# This is a SEPARATE, curated **phrase** ratchet from the term-level
+# ``_FORBIDDEN_TERMS`` gate above -- a bare "merge" ban would flood every
+# legitimate git-merge / publish-to-origin use, so only phrases that pair a
+# lane concept with a merge-verb are forbidden. A **file-level** baseline
+# (mirroring ``tests/architectural/test_no_tmp_paths_in_tests.py``'s
+# grandfathering pattern) allows the phrase inside files that already carried
+# it before this ratchet landed; any OTHER file introducing one of these
+# phrases fails the gate. The baseline is a ceiling to shrink (full rename via
+# #3080), not a floor to grow.
+
+_LANE_CONSOLIDATION_FORBIDDEN_PHRASES: tuple[str, ...] = (
+    "lane merge",
+    "merge the lanes",
+    "merging lanes",
+    "lane-merge",
+)
+
+_LANE_CONSOLIDATION_SCAN_ROOTS: tuple[str, ...] = ("src", "docs")
+
+# Grandfathered baseline as of mission post-merge-write-authoring-finish-01KYRRM5
+# WP01/T003 (2026-07-30). Every relative path below was verified, at authoring
+# time, to contain at least one of the phrases above via:
+#
+#   for term in "lane merge" "merge the lanes" "merging lanes" "lane-merge"; do
+#     git grep -n -i --fixed-strings "$term" -- src/ docs/
+#   done | grep -v '^docs/adr/'
+#
+# A file leaves this set only by being converted to "consolidate" terminology
+# (#3080) -- entries are removed as they are fixed, never added to
+# (test_lane_consolidation_baseline_does_not_grow pins that direction). The
+# docs/adr/ tree is excluded (immutable historical snapshots, same rationale as
+# the term-level exemption above); kitty-specs/ is excluded by construction
+# (not one of the two scanned roots).
+_LANE_CONSOLIDATION_PHRASE_BASELINE: frozenset[str] = frozenset(
+    {
+        "docs/changelog/CHANGELOG.md",
+        "docs/development/3-2-docs-retrieval-index.yaml",
+        "docs/plans/engineering-notes/naming-identity-ssot-strangler/00-OVERVIEW.md",
+        "docs/plans/engineering-notes/naming-identity-ssot-strangler/randy-reducer-split-brain-map.md",
+        "packs/built-in/procedures/mission-wrap-up-sequence.procedure.yaml",
+        "src/charter/offering/skills/spec-kitty-git-workflow/references/git-operations-matrix.md",
+        "src/charter/offering/skills/spec-kitty-implement-review/SKILL.md",
+        "src/specify_cli/lanes/merge.py",
+        "src/specify_cli/lanes/stale_check.py",
+        "src/specify_cli/merge/git_probes.py",
+    }
+)
+
+
+def _grep_for_phrase_ci(phrase: str, *, roots: tuple[str, ...]) -> list[str]:
+    """Case-insensitive ``git grep`` for *phrase* across *roots*, docs/adr/ excluded.
+
+    Returns raw ``<path>:<line>:<content>`` hit lines (unfiltered by baseline --
+    baseline application is a separate, pure step in ``_hits_outside_baseline``
+    so it stays independently testable without a git subprocess).
+    """
+    root = _repo_root()
+    cmd = [
+        "git",
+        "-C",
+        str(root),
+        "grep",
+        "--line-number",
+        "--fixed-strings",
+        "--ignore-case",
+        phrase,
+        "--",
+        *(f"{r}/" for r in roots),
+    ]
+    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    # git grep exits 1 when no matches, 0 when matches found, >1 on error.
+    if result.returncode == 1:
+        return []
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"git grep failed for phrase {phrase!r}: exit={result.returncode} "
+            f"stderr={result.stderr!r}"
+        )
+    return [line for line in result.stdout.splitlines() if "docs/adr/" not in line.split(":", 1)[0]]
+
+
+def _hits_outside_baseline(hits: list[str], baseline: frozenset[str]) -> dict[str, list[str]]:
+    """Group ``<path>:<line>:<content>`` hits by path, keeping only non-baseline paths.
+
+    Pure function (no I/O) so the bite fixture and the green-on-legit/baseline
+    proofs can exercise the exact grouping/filtering logic the real gate uses,
+    without shelling out to git (SC-011's red-first + green-on-legit proof).
+    """
+    violations: dict[str, list[str]] = {}
+    for line in hits:
+        rel_path = line.split(":", 1)[0]
+        if rel_path in baseline:
+            continue
+        violations.setdefault(rel_path, []).append(line)
+    return violations
+
+
+def _collect_lane_consolidation_phrase_violations() -> dict[str, list[str]]:
+    """Real-repo scan: every lane-consolidation-sense phrase hit outside the baseline."""
+    violations: dict[str, list[str]] = {}
+    for phrase in _LANE_CONSOLIDATION_FORBIDDEN_PHRASES:
+        hits = _grep_for_phrase_ci(phrase, roots=_LANE_CONSOLIDATION_SCAN_ROOTS)
+        for rel_path, grouped in _hits_outside_baseline(hits, _LANE_CONSOLIDATION_PHRASE_BASELINE).items():
+            violations.setdefault(rel_path, []).extend(grouped)
+    return violations
+
+
+def test_lane_consolidation_phrasing_does_not_grow_beyond_baseline() -> None:
+    """FR-016/SC-011: no NEW lane-consolidation-sense "merge" phrasing outside the baseline.
+
+    The real CI gate. Bare "merge" is never banned (git-merge / publish-to-origin
+    uses are untouched -- see test_lane_consolidation_guard_green_on_legit_uses);
+    only the curated phrases in ``_LANE_CONSOLIDATION_FORBIDDEN_PHRASES`` are
+    forbidden, and only outside the grandfathered ``_LANE_CONSOLIDATION_PHRASE_BASELINE``.
+    """
+    violations = _collect_lane_consolidation_phrase_violations()
+    if violations:
+        formatted = "\n".join(
+            f"  {rel}:\n    " + "\n    ".join(hits) for rel, hits in sorted(violations.items())
+        )
+        pytest.fail(
+            "New lane-consolidation-sense 'merge' phrasing detected outside the "
+            "grandfathered baseline. Canonical term is 'consolidate' / 'consolidation' "
+            "(see docs/adr/3.x/2026-07-30-1-consolidated-write-surface-and-consolidate-"
+            "terminology.md and docs/context/orchestration.md#lane-consolidation).\n"
+            f"Offenders:\n{formatted}"
+        )
+
+
+def test_lane_consolidation_baseline_does_not_grow() -> None:
+    """The grandfathered baseline is a ceiling to shrink, not a floor to grow.
+
+    Regression for the exact class of silent-regrandfathering failure
+    ``test_no_tmp_paths_in_tests.py::test_baseline_is_empty`` guards against:
+    pins the current baseline SIZE so an agent cannot quietly widen the
+    exemption instead of fixing (or genuinely, narrowly, justifying) a new
+    offender.
+    """
+    assert len(_LANE_CONSOLIDATION_PHRASE_BASELINE) <= 10, (
+        f"_LANE_CONSOLIDATION_PHRASE_BASELINE grew to {len(_LANE_CONSOLIDATION_PHRASE_BASELINE)} "
+        "entries (was 10 at mission post-merge-write-authoring-finish-01KYRRM5 WP01/T003). "
+        "Growing the baseline re-grandfathers new drift instead of fixing it or writing new "
+        "code/prose with the canonical 'consolidate' term (C-012 boyscouting) -- if a new "
+        "entry is genuinely unavoidable, widen this ceiling deliberately with a documented "
+        "rationale, do not just raise the number to force green."
+    )
+
+
+def test_lane_consolidation_phrase_bite_fixture_fails_on_new_phrasing() -> None:
+    """SC-011 red-first bite: a NEW (non-baseline) lane-consolidation phrasing is flagged.
+
+    Proves the guard actually bites: a synthetic hit in a file that is NOT in
+    the baseline must surface as a violation.
+    """
+    synthetic_hits = ["src/mission_runtime/some_new_module.py:10:    # lane merge happens here"]
+    violations = _hits_outside_baseline(synthetic_hits, _LANE_CONSOLIDATION_PHRASE_BASELINE)
+    assert "src/mission_runtime/some_new_module.py" in violations, (
+        "The guard must flag a new forbidden phrasing in a file outside the baseline -- "
+        f"got violations={violations}"
+    )
+
+
+def test_lane_consolidation_guard_green_on_legit_uses() -> None:
+    """No false-positive flood: legitimate git-merge / publish-to-origin "merge" uses
+    and bare "merge" never match any curated phrase.
+
+    This is the SC-011 "stays green on legitimate ... uses" half of the bite
+    proof: it directly exercises ``_LANE_CONSOLIDATION_FORBIDDEN_PHRASES``
+    against realistic branch-integration and publish-to-origin lines, so the
+    guard cannot regress into a bare-"merge" ban.
+    """
+    legit_lines = (
+        "src/specify_cli/merge/executor.py:42:    subprocess.run(['git', 'merge', '--no-ff', branch])",
+        "docs/guides/accept-and-merge.md:10:    Publish merged work to origin/main via a pull request.",
+        "src/specify_cli/cli/commands/merge.py:5:    \"\"\"Merge an accepted mission into the target branch.\"\"\"",
+        "docs/context/orchestration.md:568:    This is `merge` **Sense 1** -- the first of three distinct \"merge\" operations.",
+    )
+    for line in legit_lines:
+        content = line.split(":", 2)[-1].lower()
+        matched = [phrase for phrase in _LANE_CONSOLIDATION_FORBIDDEN_PHRASES if phrase in content]
+        assert matched == [], f"Legitimate line falsely matched forbidden phrase(s) {matched}: {line!r}"
+
+
+def test_lane_consolidation_guard_green_on_grandfathered_baseline() -> None:
+    """A hit inside a baseline file is treated as grandfathered, not a violation.
+
+    SC-011 "stays green on ... the grandfathered baseline" half of the bite
+    proof.
+    """
+    hits_from_baseline_files = [
+        f"{rel_path}:1:some lane merge related text"
+        for rel_path in sorted(_LANE_CONSOLIDATION_PHRASE_BASELINE)
+    ]
+    violations = _hits_outside_baseline(hits_from_baseline_files, _LANE_CONSOLIDATION_PHRASE_BASELINE)
+    assert violations == {}, f"Baseline files must be grandfathered, got violations: {violations}"
+
+
+def test_lane_consolidation_baseline_entries_are_currently_real() -> None:
+    """Every baseline entry still exists and still contains a forbidden phrase.
+
+    Guards against baseline staleness (a renamed/deleted file, or a file that
+    was already fixed off the phrase, left in the baseline) -- which would
+    silently weaken the ratchet without anyone noticing, the same
+    stale-grandfather failure class ``test_lane_consolidation_baseline_does_not_grow``
+    guards from the opposite direction (growth instead of staleness).
+    """
+    root = _repo_root()
+    for rel_path in sorted(_LANE_CONSOLIDATION_PHRASE_BASELINE):
+        path = root / rel_path
+        assert path.is_file(), f"Baseline entry {rel_path!r} does not exist on disk."
+        text = path.read_text(encoding="utf-8", errors="replace").lower()
+        assert any(phrase in text for phrase in _LANE_CONSOLIDATION_FORBIDDEN_PHRASES), (
+            f"Baseline entry {rel_path!r} no longer contains any forbidden phrase -- "
+            "it has already been fixed and should be REMOVED from "
+            "_LANE_CONSOLIDATION_PHRASE_BASELINE (shrink-only ratchet), not left in it."
+        )
+
+
+def test_glossary_pack_builtin_exemption_is_narrow() -> None:
+    """packs/built-in/glossary_packs/ data is exempt; the rest of the tree is not.
+
+    The built-in glossary pack ships the full seed -- including its DEPRECATED
+    entries and the ``synonyms_to_avoid`` list on "status commit" -- at
+    ``packs/built-in/glossary_packs/*.glossary-pack.yaml``. That data
+    *documents* the forbidden legacy terms (same rationale as docs/adr/'s
+    quoted-history exemption above), so it is exempt.
+
+    This test pins the exemption as *narrow*: only the pack-data directory is
+    excluded. Real code elsewhere (a sibling ``packs/`` subtree, or anything
+    under ``src/``) must still be scanned, so an actual regression there is
+    caught.
+    """
+    forbidden = _FORBIDDEN_TERMS[0]
+
+    pack_hit = (
+        "packs/built-in/glossary_packs/spec-kitty-core.glossary-pack.yaml:"
+        f"88:  surface: {forbidden} commit"
+    )
+    assert _line_is_excluded(pack_hit), (
+        "packs/built-in/glossary_packs/ hits must be exempt -- the pack "
+        "faithfully documents the seed's deprecated/forbidden terminology "
+        "as data, not active prose using it."
+    )
+
+    # Real code / a sibling pack subtree (and anything under src/) must remain
+    # in scope: an exemption here would be an over-broad carve-out.
+    still_scanned = (
+        f"packs/built-in/procedures/some-procedure.yaml:3:# never say {forbidden}",
+        f"src/charter/offering/glossary_packs/models.py:10:# {forbidden} is banned",
+        f"src/charter/offering/drg/models.py:1:# {forbidden}",
+    )
+    for hit in still_scanned:
+        assert not _line_is_excluded(hit), (
+            f"Non-pack-data path must still be scanned for legacy terms: "
+            f"{hit!r}. The packs/built-in/glossary_packs/ exemption must not "
+            "blanket-exempt sibling pack subtrees or the rest of the tree."
+        )
